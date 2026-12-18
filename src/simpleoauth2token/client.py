@@ -341,7 +341,13 @@ class OAuth2Client:
                     f"expired; re-run authorize with current credentials)"
                 ) from error
             raise
-        token = self.normalizeToken(response, fallbackRefreshToken=refreshTokenValue)
+        # A refresh request names no scopes, so a response that names none
+        # leaves the stored grant as it was.
+        token = self.normalizeToken(
+            response,
+            fallbackRefreshToken=refreshTokenValue,
+            fallbackScopes=stored.get("scopes"),
+        )
         self.tokenStore.save(self.tokenName, token)
         self.logger.info("token '%s' refreshed", self.tokenName)
         return token
@@ -405,16 +411,32 @@ class OAuth2Client:
         except ValueError:
             return response.text.strip() or "no response body"
 
+    @staticmethod
+    def grantedScopes(response: dict[str, Any], fallbackScopes: list[str]) -> list[str]:
+        """Return the scopes a token response grants.
+
+        A provider has to name the scopes only when they differ from the ones
+        requested (RFC 6749 section 5.1), so a response without `scope` grants
+        fallbackScopes. A `scope` that is not the RFC's space-delimited string
+        is treated the same way.
+        """
+        scope = response.get("scope")
+        return scope.split() if isinstance(scope, str) else list(fallbackScopes)
+
     def normalizeToken(
         self,
         response: dict[str, Any],
         fallbackRefreshToken: str | None = None,
         grantType: str = "authorization_code",
+        fallbackScopes: list[str] | None = None,
     ) -> dict[str, Any]:
         """Convert a provider token response into the stored token format.
 
         The grant that produced the token is recorded so refreshToken() knows
-        how to renew it. The client id and its credential — the secret, or for
+        how to renew it. The scopes recorded are the ones the provider granted,
+        which can be fewer than this client asked for; when the response names
+        none they are fallbackScopes, or this client's scopes if those are not
+        given. The client id and its credential — the secret, or for
         assertion-authenticated clients the private key *path*, key id, and
         algorithm (never the key material) — are kept alongside the token so
         the CLI can refresh without re-prompting; the file is saved
@@ -431,7 +453,9 @@ class OAuth2Client:
             "grantType": grantType,
             "expiresAt": now + float(expiresIn) if expiresIn is not None else None,
             "obtainedAt": now,
-            "scopes": self.scopes,
+            "scopes": self.grantedScopes(
+                response, self.scopes if fallbackScopes is None else fallbackScopes
+            ),
             "provider": self.provider.name,
             "authorizationUrl": self.provider.authorizationUrl,
             "tokenUrl": self.provider.tokenUrl,

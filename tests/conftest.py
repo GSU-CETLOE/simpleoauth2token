@@ -35,26 +35,34 @@ class FakeTokenEndpointHandler(BaseHTTPRequestHandler):
                 "error_description": "client authentication failed",
             })
         elif grantType == "authorization_code" and params.get("code") == "goodCode":
-            self.sendJson(200, {
+            self.sendToken({
                 "access_token": "initialAccessToken",
                 "refresh_token": "initialRefreshToken",
                 "expires_in": 3600,
                 "token_type": "Bearer",
             })
         elif grantType == "refresh_token" and params.get("refresh_token") == "initialRefreshToken":
-            self.sendJson(200, {
+            self.sendToken({
                 "access_token": "refreshedAccessToken",
                 "expires_in": 3600,
                 "token_type": "Bearer",
             })
         elif grantType == "client_credentials":
-            self.sendJson(200, {
+            self.sendToken({
                 "access_token": "serviceAccessToken",
                 "expires_in": 3600,
                 "token_type": "Bearer",
             })
         else:
             self.sendJson(400, {"error": "invalid_grant"})
+
+    def sendToken(self, token: dict) -> None:
+        """Send a successful token response, naming the granted scopes when
+        the endpoint was told to (see FakeTokenEndpoint.grantScopes)."""
+        grantedScope = self.server.grantedScope  # type: ignore[attr-defined]
+        if grantedScope is not None:
+            token = {**token, "scope": grantedScope}
+        self.sendJson(200, token)
 
     def clientAssertionValid(self, params: dict) -> bool:
         """Verify a JWT client assertion the way a real provider would.
@@ -104,6 +112,7 @@ class FakeTokenEndpoint:
         self.httpServer = HTTPServer(("127.0.0.1", 0), FakeTokenEndpointHandler)
         self.httpServer.recordedRequests = []  # type: ignore[attr-defined]
         self.httpServer.assertionJwk = None  # type: ignore[attr-defined]
+        self.httpServer.grantedScope = None  # type: ignore[attr-defined]
         # The handler validates assertion audiences against this URL.
         self.httpServer.tokenUrl = self.tokenUrl  # type: ignore[attr-defined]
         self.thread = threading.Thread(target=self.httpServer.serve_forever, daemon=True)
@@ -113,6 +122,11 @@ class FakeTokenEndpoint:
         """Trust this public JWK for client assertions, as a provider does
         when an administrator registers the application's JWKS URL."""
         self.httpServer.assertionJwk = jwk  # type: ignore[attr-defined]
+
+    def grantScopes(self, scope: str) -> None:
+        """Name these space-separated scopes in every token response, as a
+        provider does when it grants something other than what was asked for."""
+        self.httpServer.grantedScope = scope  # type: ignore[attr-defined]
 
     @property
     def tokenUrl(self) -> str:

@@ -338,6 +338,12 @@ uv run simpleoauth2token refresh --name myGoogle
 Show a saved token's provider, grant, scopes, refresh-token presence, and
 expiry.
 
+The scopes are the ones the provider granted, which can be fewer than
+`authorize` asked for. They come from the `scope` value in the provider's token
+response. A provider that sends no `scope` has granted the request as it
+stood, so the requested scopes are shown. A refresh keeps the saved scopes
+unless the provider reports a different set.
+
 ```bash
 uv run simpleoauth2token status --name myGoogle
 ```

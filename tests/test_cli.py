@@ -142,6 +142,17 @@ def test_manualAuthorizeUsesRedirectUriOption(tokenEndpoint, tmp_path, capsys, m
     assert tokenEndpoint.recordedRequests[-1]["redirect_uri"] == "https://localhost:9443/oauth/return"
 
 
+def test_statusCommandShowsScopesTheProviderGranted(tokenEndpoint, tmp_path, capsys, monkeypatch):
+    tokenEndpoint.grantScopes("openid")
+    monkeypatch.setattr("sys.stdin", io.StringIO("goodCode\n"))
+    main(manualAuthorizeArgs(tokenEndpoint, tmp_path) + ["--scopes", "openid email"])
+    capsys.readouterr()
+
+    exitCode = main(["status", "--name", "headlessToken", "--working-dir", str(tmp_path / "working")])
+    assert exitCode == 0
+    assert "Scopes:        openid\n" in capsys.readouterr().out
+
+
 def clientCredentialsArgs(tokenEndpoint, tmp_path) -> list[str]:
     """CLI arguments for a client-credentials (no user) authorization.
 

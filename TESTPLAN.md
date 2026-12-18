@@ -116,6 +116,9 @@ steps.
 
 - [ ] `uv run simpleoauth2token status --name testToken` shows provider, scopes,
       `Refresh token: present`, and `valid until <timestamp>`; exits 0.
+- [ ] If the provider's token response has a `scope` (saved under `raw` in
+      `working/tokens/testToken.json`), status shows those scopes. If it has
+      none, status shows the scopes passed to `authorize`.
 - [ ] After the access token expires, status shows `expired at <timestamp>`.
 - [ ] `uv run simpleoauth2token status --name doesNotExist` exits 1 with an error on
       stderr.
@@ -125,6 +128,7 @@ steps.
 - [ ] `uv run simpleoauth2token refresh --name testToken` prints
       `Token 'testToken' refreshed.` with a new expiry and exits 0.
 - [ ] `working/logs/oauth2.log` gains a `token 'testToken' refreshed` INFO event.
+- [ ] `status` shows the same scopes after the refresh as before it.
 - [ ] `uv run simpleoauth2token refresh --name doesNotExist` exits 1 with an error.
 - [ ] After rotating the client secret at the provider, refresh exits 1 with
       `invalid_client` plus the hint that the secret may have been rotated

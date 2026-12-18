@@ -143,6 +143,31 @@ def test_exchangeCodeForTokenRaisesOnProviderError(tokenEndpoint, tmp_path):
         client.exchangeCodeForToken("badCode", redirectUri="https://localhost:8400/callback")
 
 
+def test_exchangeCodeForTokenStoresScopesTheProviderGranted(tokenEndpoint, tmp_path):
+    tokenEndpoint.grantScopes("openid")
+    client = makeClient(tokenEndpoint, tmp_path, scopes=["openid", "email"])
+    token = client.exchangeCodeForToken("goodCode", redirectUri="https://localhost:8400/callback")
+
+    assert token["scopes"] == ["openid"]
+    stored = TokenStore(workingDir=tmp_path / "working").load("testToken")
+    assert stored is not None
+    assert stored["scopes"] == ["openid"]
+
+
+def test_exchangeCodeForTokenStoresRequestedScopesWhenResponseNamesNone(tokenEndpoint, tmp_path):
+    # A provider may leave `scope` out when it granted exactly what was asked
+    # for (RFC 6749 section 5.1).
+    client = makeClient(tokenEndpoint, tmp_path, scopes=["openid", "email"])
+    token = client.exchangeCodeForToken("goodCode", redirectUri="https://localhost:8400/callback")
+    assert token["scopes"] == ["openid", "email"]
+
+
+def test_grantedScopesIgnoresAScopeThatIsNotAString():
+    # Some providers answer with a JSON list where RFC 6749 calls for a string.
+    response = {"access_token": "anyAccessToken", "scope": ["openid"]}
+    assert OAuth2Client.grantedScopes(response, ["openid", "email"]) == ["openid", "email"]
+
+
 def test_refreshTokenUpdatesAccessToken(tokenEndpoint, tmp_path):
     seedStoredToken(tmp_path, tokenEndpoint, expiresAt=time.time() - 10)
     client = makeClient(tokenEndpoint, tmp_path)
@@ -159,6 +184,27 @@ def test_refreshTokenKeepsRefreshTokenWhenResponseOmitsIt(tokenEndpoint, tmp_pat
     client = makeClient(tokenEndpoint, tmp_path)
     token = client.refreshToken()
     assert token["refreshToken"] == "initialRefreshToken"
+
+
+def test_refreshTokenKeepsStoredScopesWhenResponseNamesNone(tokenEndpoint, tmp_path):
+    # A refresh request sends no scope, so the grant is still the stored one,
+    # whatever scopes this client happens to be configured with.
+    seedStoredToken(tmp_path, tokenEndpoint, scopes=["openid"])
+    client = makeClient(tokenEndpoint, tmp_path, scopes=["openid", "email", "profile"])
+    token = client.refreshToken()
+
+    assert token["scopes"] == ["openid"]
+    stored = TokenStore(workingDir=tmp_path / "working").load("testToken")
+    assert stored is not None
+    assert stored["scopes"] == ["openid"]
+
+
+def test_refreshTokenStoresScopesTheProviderGranted(tokenEndpoint, tmp_path):
+    seedStoredToken(tmp_path, tokenEndpoint, scopes=["openid", "email"])
+    tokenEndpoint.grantScopes("openid")
+    client = makeClient(tokenEndpoint, tmp_path, scopes=["openid", "email"])
+    token = client.refreshToken()
+    assert token["scopes"] == ["openid"]
 
 
 def test_refreshTokenWithoutStoredTokenRaises(tokenEndpoint, tmp_path):
@@ -294,6 +340,23 @@ def test_fetchClientCredentialsTokenStoresTokenWithoutRefreshToken(tokenEndpoint
     assert request["client_id"] == "testClientId"
     assert request["client_secret"] == "testClientSecret"
     assert request["scope"] == "openid email"
+
+
+def test_fetchClientCredentialsTokenStoresScopesTheProviderGranted(tokenEndpoint, tmp_path):
+    tokenEndpoint.grantScopes("openid")
+    client = makeClient(
+        tokenEndpoint, tmp_path, grantType="client_credentials", scopes=["openid", "email"]
+    )
+    token = client.fetchClientCredentialsToken()
+    assert token["scopes"] == ["openid"]
+
+
+def test_fetchClientCredentialsTokenStoresRequestedScopesWhenResponseNamesNone(tokenEndpoint, tmp_path):
+    client = makeClient(
+        tokenEndpoint, tmp_path, grantType="client_credentials", scopes=["openid", "email"]
+    )
+    token = client.fetchClientCredentialsToken()
+    assert token["scopes"] == ["openid", "email"]
 
 
 def test_fetchClientCredentialsTokenRaisesOnProviderError(tokenEndpoint, tmp_path):
